@@ -1,0 +1,179 @@
+asyncapi: 3.0.0
+info:
+  title: Avisos de acreditación a ERP aliados
+  version: 1.0.0
+  description: >-
+    Contrato de salida desde la perspectiva del Banco. El Sistema de Notificaciones envía el aviso
+    mediante HTTPS al ERP aliado cuando el Core confirma el abono y existe una suscripción con
+    consentimiento vigente.
+
+    El ERP confirma la recepción después de guardar el aviso o reconocer su eventId como ya procesado.
+    Las entregas repetidas mantienen el mismo eventId y el aviso original. Corresponde a J4 y al ADR
+    0006.
+defaultContentType: application/json
+servers:
+  erpAliado:
+    host: erp-aliado.example
+    protocol: https
+    description: Host ilustrativo del receptor. El destino real es el que el Banco habilite para el aliado.
+channels:
+  creditWebhook:
+    address: /webhooks/acreditaciones
+    description: Ruta ilustrativa en el ERP. El Banco usa el endpoint HTTPS asociado al destino autorizado.
+    servers:
+      - $ref: "#/servers/erpAliado"
+    messages:
+      creditConfirmed:
+        $ref: "#/components/messages/CreditConfirmed"
+      acknowledged:
+        $ref: "#/components/messages/Acknowledged"
+operations:
+  sendCreditConfirmed:
+    action: send
+    channel:
+      $ref: "#/channels/creditWebhook"
+    summary: Enviar un aviso del Banco al ERP
+    description: >-
+      El Banco propone firmar el aviso mediante HMAC-SHA256 siguiendo Standard Webhooks. La firma se
+      genera sobre webhook-id, webhook-timestamp y el cuerpo original, separados por puntos.
+
+      Para cada destino se aprovisiona un secreto por un canal seguro. El ERP verifica la firma y la
+      vigencia del timestamp antes de procesar el evento. El valor propuesto para la tolerancia del reloj
+      es 300 segundos.
+
+      El acuse esperado es 204. Una respuesta 2xx confirma recepción. El Banco reintenta ante timeout,
+      408, 429 o 5xx conforme a la política del piloto. En cada intento se genera un timestamp y una
+      firma nuevos y se conserva el eventId.
+
+      Los demás 4xx pasan a revisión. Si faltan avisos, el ERP puede recuperarlos mediante la API
+      síncrona de acreditaciones.
+    externalDocs:
+      description: Formato de firma y verificaciones de Standard Webhooks.
+      url: https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md
+    bindings:
+      http:
+        method: POST
+        bindingVersion: 0.3.0
+    messages:
+      - $ref: "#/channels/creditWebhook/messages/creditConfirmed"
+    reply:
+      channel:
+        $ref: "#/channels/creditWebhook"
+      messages:
+        - $ref: "#/channels/creditWebhook/messages/acknowledged"
+components:
+  messages:
+    CreditConfirmed:
+      name: accounts.credit.confirmed
+      title: Acreditación confirmada
+      contentType: application/json
+      headers:
+        type: object
+        required:
+          - webhook-id
+          - webhook-timestamp
+          - webhook-signature
+          - x-correlation-id
+        properties:
+          webhook-id:
+            type: string
+            description: Contiene el mismo valor que eventId. Se conserva en todos los reintentos.
+            format: uuid
+            example: be8ecfce-2e21-4adb-a254-d9a54a641053
+          webhook-timestamp:
+            type: string
+            description: Instante de envío, como segundos desde Unix epoch.
+            pattern: ^[0-9]{1,12}$
+            example: "1797085028"
+          webhook-signature:
+            type: string
+            description: Firma en Base64 precedida por v1 y una coma. Durante la rotación se puede incluir más de una
+              firma, separadas por espacios.
+            minLength: 1
+          x-correlation-id:
+            type: string
+            description: Identificador de trazabilidad de la solicitud.
+            pattern: ^[A-Za-z0-9._-]{1,128}$
+            example: corr-demo-012
+      correlationId:
+        location: $message.header#/x-correlation-id
+      payload:
+        $ref: "#/components/schemas/CreditEvent"
+      examples:
+        - name: AvisoDeAbono
+          payload:
+            eventId: be8ecfce-2e21-4adb-a254-d9a54a641053
+            eventType: accounts.credit.confirmed
+            accountId: cta_demo_01
+            amount:
+              amountMinor: 150000
+              currency: USD
+            occurredAt: 2026-12-12T14:17:04Z
+            publishedAt: 2026-12-12T14:17:08Z
+    Acknowledged:
+      name: CreditNoticeAcknowledged
+      title: Acuse de recepción
+      description: El ERP guardó el aviso o reconoció que ese eventId ya se había procesado. La respuesta no
+        tiene cuerpo.
+      bindings:
+        http:
+          statusCode: 204
+          bindingVersion: 0.3.0
+  schemas:
+    CreditEvent:
+      type: object
+      required:
+        - eventId
+        - eventType
+        - accountId
+        - amount
+        - occurredAt
+        - publishedAt
+      properties:
+        eventId:
+          type: string
+          description: Identificador estable de la acreditación para detectar avisos duplicados.
+          format: uuid
+          example: be8ecfce-2e21-4adb-a254-d9a54a641053
+        eventType:
+          type: string
+          description: Tipo de hecho financiero.
+          enum:
+            - accounts.credit.confirmed
+          example: accounts.credit.confirmed
+        accountId:
+          type: string
+          description: Identificador opaco de la cuenta, asignado por el Banco.
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          example: cta_demo_01
+        amount:
+          $ref: "#/components/schemas/CreditAmount"
+        occurredAt:
+          type: string
+          description: Fecha y hora en que el Core confirmó la acreditación.
+          format: date-time
+          example: 2026-12-12T14:17:04Z
+        publishedAt:
+          type: string
+          description: Fecha y hora en que el aviso quedó disponible para el aliado.
+          format: date-time
+          example: 2026-12-12T14:17:08Z
+    CreditAmount:
+      type: object
+      required:
+        - amountMinor
+        - currency
+      properties:
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+          description: Importe positivo en centavos de USD.
+          example: 150000
+        currency:
+          type: string
+          description: Moneda del piloto.
+          enum:
+            - USD
+          example: USD

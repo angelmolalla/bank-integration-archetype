@@ -1,0 +1,575 @@
+openapi: 3.0.3
+info:
+  title: Suscripciones y recuperación de avisos de acreditación
+  version: 1.0.0
+  description: >-
+    Administra los avisos para cuentas autorizadas y permite recuperar entregas faltantes. La entrega
+    automática del aviso se define en el contrato AsyncAPI de acreditaciones.
+
+    El Banco verifica el consentimiento al administrar la suscripción, entregar un aviso o atender una
+    recuperación. La revocación impide nuevas entregas y consultas para la cuenta.
+
+    Corresponde al recorrido J4 y al ADR 0006.
+servers:
+  - url: https://api.banco.example
+    description: URL ilustrativa del API Manager corporativo para aliados.
+tags:
+  - name: Avisos de acreditación
+paths:
+  /v1/accounts/{accountId}/credit-notification-subscription:
+    put:
+      tags:
+        - Avisos de acreditación
+      operationId: upsertCreditNotificationSubscription
+      summary: Activar o configurar los avisos de una cuenta
+      description: Configura una suscripción activa por aliado y cuenta. Si la configuración ya existe,
+        devuelve la misma suscripción. El destino HTTPS se habilita previamente con el Banco.
+      security:
+        - bankOAuth:
+            - credits:subscriptions:manage
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetSubscription"
+            example:
+              destinationId: dest_demo_01
+      responses:
+        "200":
+          description: Suscripción activa existente o actualizada.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreditSubscription"
+              example:
+                subscriptionId: 3668872c-2610-4e78-a9bd-5fc6f00873f0
+                accountId: cta_demo_01
+                destinationId: dest_demo_01
+                updatedAt: 2026-12-12T14:20:00Z
+        "201":
+          description: Suscripción activada.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+            Location:
+              description: Ruta de consulta de la suscripción.
+              schema:
+                type: string
+                example: /v1/accounts/cta_demo_01/credit-notification-subscription
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreditSubscription"
+              example:
+                subscriptionId: 3668872c-2610-4e78-a9bd-5fc6f00873f0
+                accountId: cta_demo_01
+                destinationId: dest_demo_01
+                updatedAt: 2026-12-12T14:20:00Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/DestinationNotEnabled"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    get:
+      tags:
+        - Avisos de acreditación
+      operationId: getCreditNotificationSubscription
+      summary: Consultar la suscripción activa de una cuenta
+      security:
+        - bankOAuth:
+            - credits:read
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Suscripción activa del aliado para la cuenta.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreditSubscription"
+              example:
+                subscriptionId: 3668872c-2610-4e78-a9bd-5fc6f00873f0
+                accountId: cta_demo_01
+                destinationId: dest_demo_01
+                updatedAt: 2026-12-12T14:20:00Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    delete:
+      tags:
+        - Avisos de acreditación
+      operationId: deleteCreditNotificationSubscription
+      summary: Desactivar los avisos de una cuenta
+      description: Detiene nuevas entregas de esta suscripción. La misma respuesta se devuelve si la cuenta
+        está autorizada y la suscripción ya estaba desactivada.
+      security:
+        - bankOAuth:
+            - credits:subscriptions:manage
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "204":
+          description: Suscripción desactivada.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/accounts/{accountId}/credit-notifications:
+    get:
+      tags:
+        - Avisos de acreditación
+      operationId: recoverCreditNotifications
+      summary: Recuperar avisos de acreditación
+      description: >-
+        Recupera los avisos disponibles para la cuenta y la suscripción vigente. El Banco ordena los
+        avisos por publishedAt y eventId.
+
+        La primera consulta incluye since, que se compara con publishedAt. En páginas posteriores,
+        conserve since y limit junto con el cursor recibido.
+
+        El ERP usa el mismo eventId para reconocer un aviso que ya recibió por webhook. El plazo de
+        recuperación se acuerda con el aliado para el piloto.
+      security:
+        - bankOAuth:
+            - credits:read
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Página de avisos disponibles para la cuenta.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreditNotificationPage"
+              example:
+                items:
+                  - eventId: be8ecfce-2e21-4adb-a254-d9a54a641053
+                    eventType: accounts.credit.confirmed
+                    accountId: cta_demo_01
+                    amount:
+                      amountMinor: 150000
+                      currency: USD
+                    occurredAt: 2026-12-12T14:17:04Z
+                    publishedAt: 2026-12-12T14:17:08Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/RecoveryWindowExpired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  securitySchemes:
+    bankOAuth:
+      type: oauth2
+      description: El usuario se autentica en el Banco. El ERP canjea el código de autorización con PKCE y
+        presenta el token de acceso en las consultas. El Banco aplica los permisos vigentes por empresa,
+        aliado, cuenta y operación.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://identidad.banco.example/oauth2/authorize
+          tokenUrl: https://identidad.banco.example/oauth2/token
+          scopes:
+            credits:read: Consultar suscripciones y recuperar avisos de acreditación.
+            credits:subscriptions:manage: Activar, cambiar o desactivar la suscripción a avisos.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Identificador de trazabilidad. El Banco lo genera cuando se omite.
+      schema:
+        type: string
+        description: Identificador de trazabilidad de la solicitud.
+        pattern: ^[A-Za-z0-9._-]{1,128}$
+        example: corr-demo-012
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema:
+        type: string
+        description: Identificador opaco de la cuenta, asignado por el Banco.
+        pattern: ^[A-Za-z0-9_-]{1,64}$
+        example: cta_demo_01
+    Cursor:
+      name: cursor
+      in: query
+      description: Use el valor de nextCursor recibido en la página anterior.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+        example: p_demo_02
+    PageSize:
+      name: limit
+      in: query
+      description: Cantidad máxima de elementos que se devuelven en una página.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 50
+    Since:
+      name: since
+      in: query
+      required: true
+      description: Recupera los avisos disponibles desde esta fecha inclusive.
+      schema:
+        type: string
+        format: date-time
+        example: 2026-12-12T14:00:00Z
+  headers:
+    CorrelationId:
+      description: Identificador enviado por el cliente o generado por el Banco.
+      schema:
+        type: string
+        description: Identificador de trazabilidad de la solicitud.
+        pattern: ^[A-Za-z0-9._-]{1,128}$
+        example: corr-demo-012
+    RetryAfter:
+      description: Segundos que el cliente debe esperar antes de volver a consultar o intentar la operación.
+      schema:
+        type: integer
+        minimum: 0
+        example: 30
+  schemas:
+    SetSubscription:
+      type: object
+      required:
+        - destinationId
+      properties:
+        destinationId:
+          type: string
+          description: Referencia a un destino HTTPS que el Banco habilitó para el aliado.
+          minLength: 1
+          maxLength: 64
+          example: dest_demo_01
+      additionalProperties: false
+    CreditSubscription:
+      type: object
+      required:
+        - subscriptionId
+        - accountId
+        - destinationId
+        - updatedAt
+      properties:
+        subscriptionId:
+          type: string
+          description: Identificador de la suscripción asignado por el Banco.
+          format: uuid
+          example: 3668872c-2610-4e78-a9bd-5fc6f00873f0
+        accountId:
+          type: string
+          description: Identificador opaco de la cuenta, asignado por el Banco.
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          example: cta_demo_01
+        destinationId:
+          type: string
+          description: Referencia a un destino HTTPS que el Banco habilitó para el aliado.
+          minLength: 1
+          maxLength: 64
+          example: dest_demo_01
+        updatedAt:
+          type: string
+          description: Fecha y hora de la última actualización de la suscripción.
+          format: date-time
+          example: 2026-12-12T14:20:00Z
+    CreditAmount:
+      type: object
+      required:
+        - amountMinor
+        - currency
+      properties:
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+          description: Importe positivo en centavos de USD.
+          example: 150000
+        currency:
+          type: string
+          description: Moneda del piloto.
+          enum:
+            - USD
+          example: USD
+    CreditEvent:
+      type: object
+      required:
+        - eventId
+        - eventType
+        - accountId
+        - amount
+        - occurredAt
+        - publishedAt
+      properties:
+        eventId:
+          type: string
+          description: Identificador estable de la acreditación para detectar avisos duplicados.
+          format: uuid
+          example: be8ecfce-2e21-4adb-a254-d9a54a641053
+        eventType:
+          type: string
+          description: Tipo de hecho financiero.
+          enum:
+            - accounts.credit.confirmed
+          example: accounts.credit.confirmed
+        accountId:
+          type: string
+          description: Identificador opaco de la cuenta, asignado por el Banco.
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          example: cta_demo_01
+        amount:
+          $ref: "#/components/schemas/CreditAmount"
+        occurredAt:
+          type: string
+          description: Fecha y hora en que el Core confirmó la acreditación.
+          format: date-time
+          example: 2026-12-12T14:17:04Z
+        publishedAt:
+          type: string
+          description: Fecha y hora en que el aviso quedó disponible para el aliado.
+          format: date-time
+          example: 2026-12-12T14:17:08Z
+    CreditNotificationPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CreditEvent"
+        nextCursor:
+          type: string
+          description: Presente cuando hay más resultados. El cliente lo usa en la siguiente consulta.
+          minLength: 1
+          maxLength: 512
+          example: p_demo_02
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+        - correlationId
+      properties:
+        type:
+          type: string
+          description: Identificador del tipo de problema.
+          format: uri
+          example: https://api.banco.example/problems/solicitud-invalida
+        title:
+          type: string
+          description: Resumen del problema.
+          example: Solicitud inválida
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          example: 400
+        code:
+          type: string
+          description: Código estable del error del Banco.
+          example: SOLICITUD_INVALIDA
+        detail:
+          type: string
+          description: Detalle apto para el aliado, sin información sensible.
+          example: Revise los parámetros de la consulta.
+        correlationId:
+          type: string
+          description: Identificador de trazabilidad de la solicitud.
+          pattern: ^[A-Za-z0-9._-]{1,128}$
+          example: corr-demo-012
+  responses:
+    BadRequest:
+      description: Solicitud inválida
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/solicitud-invalida
+            title: Solicitud inválida
+            status: 400
+            code: SOLICITUD_INVALIDA
+            detail: Revise los campos o parámetros de la solicitud.
+            correlationId: corr-demo-012
+    Unauthorized:
+      description: Credencial de acceso inválida
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/token-invalido
+            title: Credencial de acceso inválida
+            status: 401
+            code: TOKEN_INVALIDO
+            detail: Obtenga un token de acceso válido del Banco.
+            correlationId: corr-demo-012
+    Forbidden:
+      description: Operación no autorizada
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/permiso-insuficiente
+            title: Operación no autorizada
+            status: 403
+            code: PERMISO_INSUFICIENTE
+            detail: Compruebe el alcance del token y el consentimiento vigente.
+            correlationId: corr-demo-012
+    NotFound:
+      description: Recurso no encontrado
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/recurso-no-encontrado
+            title: Recurso no encontrado
+            status: 404
+            code: RECURSO_NO_ENCONTRADO
+            detail: El recurso no está disponible para esta solicitud.
+            correlationId: corr-demo-012
+    TooManyRequests:
+      description: Límite de solicitudes excedido
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/limite-excedido
+            title: Límite de solicitudes excedido
+            status: 429
+            code: LIMITE_EXCEDIDO
+            detail: Espere el tiempo indicado antes de continuar.
+            correlationId: corr-demo-012
+    Unavailable:
+      description: Servicio temporalmente no disponible
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/servicio-no-disponible
+            title: Servicio temporalmente no disponible
+            status: 503
+            code: SERVICIO_NO_DISPONIBLE
+            detail: Intente nuevamente más tarde.
+            correlationId: corr-demo-012
+    DestinationNotEnabled:
+      description: Destino de avisos no habilitado
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/destino-no-habilitado
+            title: Destino de avisos no habilitado
+            status: 422
+            code: DESTINO_NO_HABILITADO
+            detail: Use un identificador de destino autorizado para el aliado.
+            correlationId: corr-demo-012
+    RecoveryWindowExpired:
+      description: Plazo de recuperación vencido
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/recuperacion-fuera-de-plazo
+            title: Plazo de recuperación vencido
+            status: 410
+            code: RECUPERACION_FUERA_DE_PLAZO
+            detail: Consulte los movimientos de la cuenta para conciliar el período que ya no puede recuperar.
+            correlationId: corr-demo-012

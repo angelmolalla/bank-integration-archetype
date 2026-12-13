@@ -1,0 +1,583 @@
+openapi: 3.0.3
+info:
+  title: Pagos a proveedores
+  version: 1.0.0
+  description: >-
+    El ERP registra una orden y consulta su estado mediante paymentId. El Banco aplica su matriz de
+    firmas a todas las órdenes y solicita la firma mediante DocuSign cuando corresponda. Para pagos
+    superiores a USD 10.000, el creador y el aprobador son personas distintas.
+
+    La recepción y la ejecución son momentos separados. La API conserva el estado EN_VERIFICACION cuando
+    el Core deja un resultado incierto. Operaciones del Banco revisa la evidencia antes de publicar un
+    resultado final.
+
+    La espera nocturna de 23:00 a 01:30, en la hora oficial del Banco, se aplica cuando el negocio
+    habilita el diferimiento. Corresponde a J3 y a los ADR 0003 a 0005.
+servers:
+  - url: https://api.banco.example
+    description: URL ilustrativa del API Manager corporativo para aliados.
+tags:
+  - name: Pagos
+paths:
+  /v1/payments:
+    post:
+      tags:
+        - Pagos
+      operationId: createSupplierPayment
+      summary: Registrar una orden de pago a proveedor
+      description: >-
+        Registra la orden y devuelve el paymentId. El Banco inicia la ejecución cuando se cumplen la
+        matriz de firmas, los permisos y la ventana del Core.
+
+        La clave de idempotencia pertenece al aliado y a la empresa. Una repetición válida con la misma
+        clave y los mismos datos devuelve el estado del pago existente con 200. Si los datos cambian,
+        responde 409. El aliado debe usar la misma clave si se pierde la respuesta de registro.
+
+        Si el diferimiento está habilitado, una orden con firmas completas puede quedar
+        EN_ESPERA_DE_VENTANA. Con el diferimiento deshabilitado, el Banco puede devolver 503 para una
+        orden nueva durante el cierre, antes de registrarla.
+      x-bian-reference:
+        - PaymentOrderInitiation.Initiate
+      security:
+        - bankOAuth:
+            - payments:initiate
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePayment"
+            example:
+              sourceAccountId: cta_demo_01
+              destination:
+                type: INTERNA
+                accountNumber: "0000004501"
+              amount:
+                amountMinor: 1275000
+                currency: USD
+              reference: FACT-DEMO-014
+      responses:
+        "200":
+          description: La orden ya existe y conserva su paymentId.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+            Location:
+              $ref: "#/components/headers/PaymentLocation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentStatus"
+              example:
+                paymentId: a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+                createdAt: 2026-12-12T14:15:00Z
+                updatedAt: 2026-12-12T14:20:00Z
+                status: EN_VERIFICACION
+        "202":
+          description: Orden registrada. Consulte su estado con paymentId.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+            Location:
+              $ref: "#/components/headers/PaymentLocation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentStatus"
+              example:
+                paymentId: a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+                createdAt: 2026-12-12T14:15:00Z
+                updatedAt: 2026-12-12T14:20:00Z
+                status: PENDIENTE_FIRMA
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/SameKeyDifferentOrder"
+        "422":
+          $ref: "#/components/responses/InvalidPayment"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/RegistrationUnavailable"
+  /v1/payments/{paymentId}:
+    get:
+      tags:
+        - Pagos
+      operationId: getSupplierPayment
+      summary: Consultar el estado de un pago
+      description: >-
+        Lee el último estado registrado por el Banco para una cuenta autorizada. Durante EN_VERIFICACION
+        el ERP puede seguir consultando el mismo paymentId.
+
+        EJECUTADO requiere confirmación de la operación. RECHAZADO requiere un rechazo concluyente. La
+        revocación del consentimiento bloquea la consulta desde el ERP. El Banco conserva el seguimiento
+        interno.
+      x-bian-reference:
+        - PaymentOrderInitiation.Retrieve
+      security:
+        - bankOAuth:
+            - payments:read
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Estado vigente del pago.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentStatus"
+              examples:
+                pendienteFirma:
+                  value:
+                    paymentId: a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+                    createdAt: 2026-12-12T14:15:00Z
+                    updatedAt: 2026-12-12T14:20:00Z
+                    status: PENDIENTE_FIRMA
+                esperaVentana:
+                  value:
+                    paymentId: a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+                    createdAt: 2026-12-12T23:18:00-05:00
+                    updatedAt: 2026-12-12T23:20:00-05:00
+                    status: EN_ESPERA_DE_VENTANA
+                    earliestExecutionAt: 2026-12-13T01:30:00-05:00
+                enVerificacion:
+                  value:
+                    paymentId: a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+                    createdAt: 2026-12-12T14:15:00Z
+                    updatedAt: 2026-12-12T14:20:00Z
+                    status: EN_VERIFICACION
+                ejecutado:
+                  value:
+                    paymentId: a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+                    createdAt: 2026-12-12T14:15:00Z
+                    updatedAt: 2026-12-12T14:20:00Z
+                    status: EJECUTADO
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  securitySchemes:
+    bankOAuth:
+      type: oauth2
+      description: El usuario se autentica en el Banco. El ERP canjea el código de autorización con PKCE y
+        presenta el token de acceso en las consultas. El Banco aplica los permisos vigentes por empresa,
+        aliado, cuenta y operación.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://identidad.banco.example/oauth2/authorize
+          tokenUrl: https://identidad.banco.example/oauth2/token
+          scopes:
+            payments:initiate: Registrar órdenes de pago para una cuenta autorizada.
+            payments:read: Consultar el estado de los pagos de una cuenta autorizada.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Identificador de trazabilidad. El Banco lo genera cuando se omite.
+      schema:
+        type: string
+        description: Identificador de trazabilidad de la solicitud.
+        pattern: ^[A-Za-z0-9._-]{1,128}$
+        example: corr-demo-012
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Identificador único que asigna el ERP a la intención de pago. Conserve el valor hasta
+        conocer el resultado.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
+        example: b877784f-4de4-4a81-8c80-a8264bc23451
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        type: string
+        description: Identificador del pago asignado por el Banco.
+        format: uuid
+        example: a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+  headers:
+    CorrelationId:
+      description: Identificador enviado por el cliente o generado por el Banco.
+      schema:
+        type: string
+        description: Identificador de trazabilidad de la solicitud.
+        pattern: ^[A-Za-z0-9._-]{1,128}$
+        example: corr-demo-012
+    RetryAfter:
+      description: Segundos que el cliente debe esperar antes de volver a consultar o intentar la operación.
+      schema:
+        type: integer
+        minimum: 0
+        example: 30
+    PaymentLocation:
+      description: Ruta de consulta del estado del pago.
+      schema:
+        type: string
+        example: /v1/payments/a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+  schemas:
+    CreatePayment:
+      type: object
+      required:
+        - sourceAccountId
+        - destination
+        - amount
+      properties:
+        sourceAccountId:
+          type: string
+          description: Identificador opaco de la cuenta, asignado por el Banco.
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          example: cta_demo_01
+        destination:
+          $ref: "#/components/schemas/PaymentDestination"
+        amount:
+          $ref: "#/components/schemas/PaymentAmount"
+        reference:
+          type: string
+          description: Referencia operativa del ERP, sin datos personales.
+          minLength: 1
+          maxLength: 64
+          example: FACT-DEMO-014
+      additionalProperties: false
+    PaymentDestination:
+      description: Cuenta destino. Las rutas habilitadas se confirman para el piloto.
+      oneOf:
+        - $ref: "#/components/schemas/InternalDestination"
+        - $ref: "#/components/schemas/InterbankDestination"
+    InternalDestination:
+      type: object
+      required:
+        - type
+        - accountNumber
+      properties:
+        type:
+          type: string
+          description: Transferencia entre cuentas del Banco.
+          enum:
+            - INTERNA
+        accountNumber:
+          type: string
+          description: Cuenta del proveedor. Se conserva como texto para preservar los ceros iniciales.
+          pattern: ^[0-9]{1,34}$
+          example: "0000004501"
+      additionalProperties: false
+    InterbankDestination:
+      type: object
+      required:
+        - type
+        - accountNumber
+        - bankCode
+      properties:
+        type:
+          type: string
+          description: Transferencia a una cuenta de otra entidad.
+          enum:
+            - INTERBANCARIA
+        accountNumber:
+          type: string
+          description: Cuenta del proveedor. Se conserva como texto para preservar los ceros iniciales.
+          pattern: ^[0-9]{1,34}$
+          example: "0000004501"
+        bankCode:
+          type: string
+          description: Código de la entidad de destino según el catálogo que acuerde el Banco.
+          minLength: 1
+          maxLength: 20
+          example: BANCO_DEMO
+      additionalProperties: false
+    PaymentAmount:
+      type: object
+      required:
+        - amountMinor
+        - currency
+      properties:
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+          description: Importe positivo en centavos de USD.
+          example: 150000
+        currency:
+          type: string
+          description: Moneda del piloto.
+          enum:
+            - USD
+          example: USD
+      additionalProperties: false
+    PaymentStatus:
+      type: object
+      required:
+        - paymentId
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        paymentId:
+          type: string
+          description: Identificador del pago asignado por el Banco.
+          format: uuid
+          example: a8f6e553-5f17-4b12-8bb2-3ceabde95d21
+        status:
+          $ref: "#/components/schemas/PaymentState"
+        createdAt:
+          type: string
+          description: Fecha y hora del registro de la orden.
+          format: date-time
+          example: 2026-12-12T14:15:00Z
+        updatedAt:
+          type: string
+          description: Fecha y hora del último cambio de estado.
+          format: date-time
+          example: 2026-12-12T14:20:00Z
+        earliestExecutionAt:
+          type: string
+          description: Primera hora habilitada para el despacho. Se informa en EN_ESPERA_DE_VENTANA y no garantiza
+            una hora exacta de ejecución.
+          format: date-time
+          example: 2026-12-13T01:30:00-05:00
+    PaymentState:
+      type: string
+      description: >-
+        RECIBIDO registra la intención. PENDIENTE_FIRMA espera aprobaciones. LISTO_PARA_ENVIO reúne las
+        condiciones para despacho.
+
+        EN_ESPERA_DE_VENTANA conserva una orden aprobada durante el cierre. EN_PROCESO indica que el
+        procesamiento está en curso.
+
+        EN_VERIFICACION indica que el resultado es incierto. EJECUTADO y RECHAZADO requieren un resultado
+        concluyente.
+      enum:
+        - RECIBIDO
+        - PENDIENTE_FIRMA
+        - LISTO_PARA_ENVIO
+        - EN_ESPERA_DE_VENTANA
+        - EN_PROCESO
+        - EN_VERIFICACION
+        - EJECUTADO
+        - RECHAZADO
+      example: EN_VERIFICACION
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+        - correlationId
+      properties:
+        type:
+          type: string
+          description: Identificador del tipo de problema.
+          format: uri
+          example: https://api.banco.example/problems/solicitud-invalida
+        title:
+          type: string
+          description: Resumen del problema.
+          example: Solicitud inválida
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          example: 400
+        code:
+          type: string
+          description: Código estable del error del Banco.
+          example: SOLICITUD_INVALIDA
+        detail:
+          type: string
+          description: Detalle apto para el aliado, sin información sensible.
+          example: Revise los parámetros de la consulta.
+        correlationId:
+          type: string
+          description: Identificador de trazabilidad de la solicitud.
+          pattern: ^[A-Za-z0-9._-]{1,128}$
+          example: corr-demo-012
+  responses:
+    BadRequest:
+      description: Solicitud inválida
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/solicitud-invalida
+            title: Solicitud inválida
+            status: 400
+            code: SOLICITUD_INVALIDA
+            detail: Revise los campos o parámetros de la solicitud.
+            correlationId: corr-demo-012
+    Unauthorized:
+      description: Credencial de acceso inválida
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/token-invalido
+            title: Credencial de acceso inválida
+            status: 401
+            code: TOKEN_INVALIDO
+            detail: Obtenga un token de acceso válido del Banco.
+            correlationId: corr-demo-012
+    Forbidden:
+      description: Operación no autorizada
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/permiso-insuficiente
+            title: Operación no autorizada
+            status: 403
+            code: PERMISO_INSUFICIENTE
+            detail: Compruebe el alcance del token y el consentimiento vigente.
+            correlationId: corr-demo-012
+    NotFound:
+      description: Recurso no encontrado
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/recurso-no-encontrado
+            title: Recurso no encontrado
+            status: 404
+            code: RECURSO_NO_ENCONTRADO
+            detail: El recurso no está disponible para esta solicitud.
+            correlationId: corr-demo-012
+    TooManyRequests:
+      description: Límite de solicitudes excedido
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/limite-excedido
+            title: Límite de solicitudes excedido
+            status: 429
+            code: LIMITE_EXCEDIDO
+            detail: Espere el tiempo indicado antes de continuar.
+            correlationId: corr-demo-012
+    Unavailable:
+      description: Servicio temporalmente no disponible
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/servicio-no-disponible
+            title: Servicio temporalmente no disponible
+            status: 503
+            code: SERVICIO_NO_DISPONIBLE
+            detail: Intente nuevamente más tarde.
+            correlationId: corr-demo-012
+    SameKeyDifferentOrder:
+      description: Clave de idempotencia en uso
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/clave-idempotencia-en-uso
+            title: Clave de idempotencia en uso
+            status: 409
+            code: CLAVE_IDEMPOTENCIA_EN_USO
+            detail: La clave ya corresponde a una orden con datos distintos.
+            correlationId: corr-demo-012
+    InvalidPayment:
+      description: Orden de pago no admitida
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/pago-no-admitido
+            title: Orden de pago no admitida
+            status: 422
+            code: PAGO_NO_ADMITIDO
+            detail: Revise la cuenta o el tipo de transferencia habilitado para el piloto.
+            correlationId: corr-demo-012
+    RegistrationUnavailable:
+      description: El servicio no pudo completar la respuesta. VENTANA_CORE_CERRADA indica que se rechazó una
+        orden nueva antes de registrarla. Si el ERP desconoce el resultado del registro, debe usar la
+        misma clave de idempotencia al repetir la solicitud.
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            coreCerrado:
+              value:
+                type: https://api.banco.example/problems/ventana-core-cerrada
+                title: Ventana del Core cerrada
+                status: 503
+                code: VENTANA_CORE_CERRADA
+                detail: La ventana cerró y el diferimiento no está habilitado para el piloto.
+                correlationId: corr-demo-012
+            indisponible:
+              value:
+                type: https://api.banco.example/problems/servicio-no-disponible
+                title: Servicio temporalmente no disponible
+                status: 503
+                code: SERVICIO_NO_DISPONIBLE
+                detail: Intente nuevamente más tarde.
+                correlationId: corr-demo-012

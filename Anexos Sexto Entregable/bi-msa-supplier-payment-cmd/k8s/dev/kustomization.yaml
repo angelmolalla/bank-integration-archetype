@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pagos-dev
+resources:
+  - namespace.yaml
+  - ../base
+configMapGenerator:
+  - name: payments-config
+    envs:
+      - payments.env
+images:
+  - name: payments-image
+    newName: registry.example/bi-msa-supplier-payment-cmd
+    newTag: 0.1.0-dev

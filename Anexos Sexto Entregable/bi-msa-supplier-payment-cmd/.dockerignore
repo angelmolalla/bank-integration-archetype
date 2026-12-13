@@ -1,0 +1,4 @@
+**
+!build/
+!build/libs/
+!build/libs/bi-msa-supplier-payment-cmd-*.jar

@@ -1,0 +1,528 @@
+openapi: 3.0.3
+info:
+  title: Información de cuentas empresariales
+  version: 1.0.0
+  description: >-
+    API para que un ERP aliado identifique las cuentas autorizadas y consulte saldos y movimientos para
+    conciliación.
+
+    El Banco responde desde vistas de lectura, que se actualizan desde el Core bajo una cuota compartida.
+    El contrato separa la fecha de cálculo del saldo disponible y la hora de actualización de la vista.
+
+    Corresponde a J1 para identificar cuentas vinculadas y a J2 para consultar y conciliar. Se apoya en
+    el ADR 0002.
+servers:
+  - url: https://api.banco.example
+    description: URL ilustrativa del API Manager corporativo para aliados.
+tags:
+  - name: Cuentas
+paths:
+  /v1/accounts:
+    get:
+      tags:
+        - Cuentas
+      operationId: listAuthorizedAccounts
+      summary: Listar cuentas autorizadas
+      description: Devuelve las cuentas vinculadas a la empresa para el aliado autenticado. Los permisos de
+        cada cuenta reflejan el consentimiento vigente y el alcance del token.
+      security:
+        - bankOAuth:
+            - accounts:list
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Página de cuentas autorizadas.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPage"
+              example:
+                items:
+                  - accountId: cta_demo_01
+                    maskedNumber: "**** 0042"
+                    currency: USD
+                    permissions:
+                      - accounts:read
+                      - payments:initiate
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/accounts/{accountId}/balances:
+    get:
+      tags:
+        - Cuentas
+      operationId: getAccountBalances
+      summary: Consultar saldos de una cuenta
+      description: Devuelve los saldos contable y disponible en centavos. El disponible corresponde al último
+        cálculo confirmado por el Core. Si la vista no tiene un dato con la vigencia acordada para el
+        piloto, responde con 503.
+      x-bian-reference:
+        - CorporateCurrentAccount.Retrieve
+      security:
+        - bankOAuth:
+            - accounts:read
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: Saldos y fechas de referencia.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountBalances"
+              example:
+                accountId: cta_demo_01
+                currency: USD
+                ledgerBalanceMinor: 1250920
+                availableBalanceMinor: 1190920
+                availableCalculatedAt: 2026-12-11T23:42:00-05:00
+                viewUpdatedAt: 2026-12-12T14:20:00Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/accounts/{accountId}/movements:
+    get:
+      tags:
+        - Cuentas
+      operationId: listAccountMovements
+      summary: Consultar movimientos por período
+      description: >-
+        Devuelve los movimientos de una vista de lectura con un identificador estable por movimiento.
+        Ordena por fecha contable descendente y usa el identificador para desempatar.
+
+        El período usa fechas inclusivas según la hora oficial del Banco. En la primera página se deben
+        enviar from y to, con from menor o igual a to.
+
+        Cada cursor queda ligado a la cuenta, a los filtros y a la vista de esa consulta. En las páginas
+        siguientes, conserve los filtros y el límite. Una página sin nextCursor es la última.
+      x-bian-reference:
+        - PositionKeeping.Retrieve
+        - PositionKeeping.RetrieveFinancialTransactionCapture
+      security:
+        - bankOAuth:
+            - accounts:read
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/FromDate"
+        - $ref: "#/components/parameters/ToDate"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Página de movimientos registrados.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/CorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MovementPage"
+              example:
+                items:
+                  - movementId: mov_demo_714
+                    bookingDate: 2026-12-12
+                    amountMinor: 150000
+                    currency: USD
+                snapshotAt: 2026-12-12T14:20:00Z
+                nextCursor: p_mov_demo_02
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  securitySchemes:
+    bankOAuth:
+      type: oauth2
+      description: El usuario se autentica en el Banco. El ERP canjea el código de autorización con PKCE y
+        presenta el token de acceso en las consultas. El Banco aplica los permisos vigentes por empresa,
+        aliado, cuenta y operación.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://identidad.banco.example/oauth2/authorize
+          tokenUrl: https://identidad.banco.example/oauth2/token
+          scopes:
+            accounts:list: Listar las referencias de las cuentas autorizadas.
+            accounts:read: Consultar saldos y movimientos de las cuentas autorizadas.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Identificador de trazabilidad. El Banco lo genera cuando se omite.
+      schema:
+        type: string
+        description: Identificador de trazabilidad de la solicitud.
+        pattern: ^[A-Za-z0-9._-]{1,128}$
+        example: corr-demo-012
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema:
+        type: string
+        description: Identificador opaco de la cuenta, asignado por el Banco.
+        pattern: ^[A-Za-z0-9_-]{1,64}$
+        example: cta_demo_01
+    Cursor:
+      name: cursor
+      in: query
+      description: Use el valor de nextCursor recibido en la página anterior.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+        example: p_demo_02
+    PageSize:
+      name: limit
+      in: query
+      description: Cantidad máxima de elementos que se devuelven en una página.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 50
+    FromDate:
+      name: from
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+        example: 2026-12-01
+      description: Primera fecha contable incluida.
+    ToDate:
+      name: to
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+        example: 2026-12-12
+      description: Última fecha contable incluida.
+  headers:
+    CorrelationId:
+      description: Identificador enviado por el cliente o generado por el Banco.
+      schema:
+        type: string
+        description: Identificador de trazabilidad de la solicitud.
+        pattern: ^[A-Za-z0-9._-]{1,128}$
+        example: corr-demo-012
+    RetryAfter:
+      description: Segundos que el cliente debe esperar antes de volver a consultar o intentar la operación.
+      schema:
+        type: integer
+        minimum: 0
+        example: 30
+  schemas:
+    AuthorizedAccount:
+      type: object
+      required:
+        - accountId
+        - maskedNumber
+        - currency
+        - permissions
+      properties:
+        accountId:
+          type: string
+          description: Identificador opaco de la cuenta, asignado por el Banco.
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          example: cta_demo_01
+        maskedNumber:
+          type: string
+          description: Número de cuenta parcialmente oculto.
+          example: "**** 0042"
+        currency:
+          type: string
+          description: Moneda del piloto.
+          enum:
+            - USD
+          example: USD
+        permissions:
+          type: array
+          items:
+            type: string
+            enum:
+              - accounts:read
+              - payments:initiate
+              - payments:read
+              - credits:read
+              - credits:subscriptions:manage
+          description: Operaciones que permite la intersección del token y el consentimiento vigente para esta
+            cuenta.
+          uniqueItems: true
+    AccountPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuthorizedAccount"
+        nextCursor:
+          type: string
+          description: Presente cuando hay más resultados. El cliente lo usa en la siguiente consulta.
+          minLength: 1
+          maxLength: 512
+          example: p_demo_02
+    AccountBalances:
+      type: object
+      required:
+        - accountId
+        - currency
+        - ledgerBalanceMinor
+        - availableBalanceMinor
+        - availableCalculatedAt
+        - viewUpdatedAt
+      properties:
+        accountId:
+          type: string
+          description: Identificador opaco de la cuenta, asignado por el Banco.
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          example: cta_demo_01
+        currency:
+          type: string
+          description: Moneda del piloto.
+          enum:
+            - USD
+          example: USD
+        ledgerBalanceMinor:
+          type: integer
+          format: int64
+          description: Saldo contable en centavos de USD.
+        availableBalanceMinor:
+          type: integer
+          format: int64
+          description: Saldo disponible en centavos de USD.
+        availableCalculatedAt:
+          type: string
+          description: Fecha y hora del último cálculo del saldo disponible confirmado por el Core.
+          format: date-time
+          example: 2026-12-11T23:42:00-05:00
+        viewUpdatedAt:
+          type: string
+          description: Fecha y hora en que se actualizó la vista de lectura.
+          format: date-time
+          example: 2026-12-12T14:20:00Z
+    Movement:
+      type: object
+      required:
+        - movementId
+        - bookingDate
+        - amountMinor
+        - currency
+      properties:
+        movementId:
+          type: string
+          description: Identificador opaco y estable del movimiento, asignado por el Banco.
+          example: mov_demo_714
+        bookingDate:
+          type: string
+          description: Fecha contable registrada por el Core.
+          format: date
+          example: 2026-12-12
+        amountMinor:
+          type: integer
+          format: int64
+          description: Importe en centavos. Un valor negativo representa un débito y uno positivo, un crédito.
+        currency:
+          type: string
+          description: Moneda del piloto.
+          enum:
+            - USD
+          example: USD
+    MovementPage:
+      type: object
+      required:
+        - items
+        - snapshotAt
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Movement"
+        snapshotAt:
+          type: string
+          description: Fecha y hora de la vista usada para paginar esta consulta.
+          format: date-time
+          example: 2026-12-12T14:20:00Z
+        nextCursor:
+          type: string
+          description: Presente cuando hay más resultados. El cliente lo usa en la siguiente consulta.
+          minLength: 1
+          maxLength: 512
+          example: p_demo_02
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+        - correlationId
+      properties:
+        type:
+          type: string
+          description: Identificador del tipo de problema.
+          format: uri
+          example: https://api.banco.example/problems/solicitud-invalida
+        title:
+          type: string
+          description: Resumen del problema.
+          example: Solicitud inválida
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          example: 400
+        code:
+          type: string
+          description: Código estable del error del Banco.
+          example: SOLICITUD_INVALIDA
+        detail:
+          type: string
+          description: Detalle apto para el aliado, sin información sensible.
+          example: Revise los parámetros de la consulta.
+        correlationId:
+          type: string
+          description: Identificador de trazabilidad de la solicitud.
+          pattern: ^[A-Za-z0-9._-]{1,128}$
+          example: corr-demo-012
+  responses:
+    BadRequest:
+      description: Solicitud inválida
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/solicitud-invalida
+            title: Solicitud inválida
+            status: 400
+            code: SOLICITUD_INVALIDA
+            detail: Revise los campos o parámetros de la solicitud.
+            correlationId: corr-demo-012
+    Unauthorized:
+      description: Credencial de acceso inválida
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/token-invalido
+            title: Credencial de acceso inválida
+            status: 401
+            code: TOKEN_INVALIDO
+            detail: Obtenga un token de acceso válido del Banco.
+            correlationId: corr-demo-012
+    Forbidden:
+      description: Operación no autorizada
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/permiso-insuficiente
+            title: Operación no autorizada
+            status: 403
+            code: PERMISO_INSUFICIENTE
+            detail: Compruebe el alcance del token y el consentimiento vigente.
+            correlationId: corr-demo-012
+    NotFound:
+      description: Recurso no encontrado
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/recurso-no-encontrado
+            title: Recurso no encontrado
+            status: 404
+            code: RECURSO_NO_ENCONTRADO
+            detail: El recurso no está disponible para esta solicitud.
+            correlationId: corr-demo-012
+    TooManyRequests:
+      description: Límite de solicitudes excedido
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/limite-excedido
+            title: Límite de solicitudes excedido
+            status: 429
+            code: LIMITE_EXCEDIDO
+            detail: Espere el tiempo indicado antes de continuar.
+            correlationId: corr-demo-012
+    Unavailable:
+      description: Servicio temporalmente no disponible
+      headers:
+        X-Correlation-Id:
+          $ref: "#/components/headers/CorrelationId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://api.banco.example/problems/servicio-no-disponible
+            title: Servicio temporalmente no disponible
+            status: 503
+            code: SERVICIO_NO_DISPONIBLE
+            detail: Intente nuevamente más tarde.
+            correlationId: corr-demo-012
