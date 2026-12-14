@@ -42,7 +42,7 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public Registration create(Actor actor, String key, Instruction order, String correlationId) {
+    public Registration create(Actor actor, String key, Instruction order, String bankTraceId) {
         requireAccount(actor, order);
         var existing = store.findByKey(actor.owner(), key);
         if (existing.isPresent()) {
@@ -53,7 +53,7 @@ public class PaymentServiceImpl implements PaymentService {
         State initial = order.requiresSeparateApprover() ? PENDIENTE_FIRMA : readyState(now);
         Instant opening = initial == EN_ESPERA_DE_VENTANA ? window.nextOpening(now) : null;
         var payment = new Payment(UUID.randomUUID(), actor.owner(), actor.person(), order, initial, now, now,
-                opening, correlationId);
+                opening, bankTraceId);
         try {
             store.insert(payment, key);
         } catch (DuplicateKeyException race) {

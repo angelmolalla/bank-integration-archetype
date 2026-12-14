@@ -35,7 +35,7 @@ public class JdbcPaymentDao implements PaymentDao {
                 """, p.id().toString(), p.owner().partner(), p.owner().company(), p.creator(), key,
                 order.sourceAccountId(), order.type().name(), order.accountNumber(), order.bankCode(),
                 order.amountMinor(), order.currency(), order.reference(), p.state().name(),
-                sqlTime(p.createdAt()), sqlTime(p.updatedAt()), sqlTime(p.earliestExecutionAt()), p.correlationId());
+                sqlTime(p.createdAt()), sqlTime(p.updatedAt()), sqlTime(p.earliestExecutionAt()), p.storedTraceId());
     }
 
     @Override

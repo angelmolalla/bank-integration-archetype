@@ -5,7 +5,7 @@ import java.util.UUID;
 
 public record Payment(
         UUID id, Owner owner, String creator, Instruction instruction, State state,
-        Instant createdAt, Instant updatedAt, Instant earliestExecutionAt, String correlationId) {
+        Instant createdAt, Instant updatedAt, Instant earliestExecutionAt, String storedTraceId) {
 
     public record Owner(String partner, String company) {}
 

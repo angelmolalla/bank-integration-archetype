@@ -1,11 +1,12 @@
 package ec.bancointernacional.integraciones.pagos.exception;
 
+import ec.bancointernacional.integraciones.pagos.config.CorrelationFilter;
 import ec.bancointernacional.integraciones.pagos.exception.PaymentException.Kind;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -26,33 +27,33 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(PaymentException.class)
-    ResponseEntity<ProblemDetail> handlePayment(PaymentException error) {
-        return paymentProblem(error.kind(), error.retryAfter());
+    ResponseEntity<ProblemDetail> handlePayment(PaymentException error, HttpServletRequest request) {
+        return paymentProblem(error.kind(), error.retryAfter(), request);
     }
 
     @ExceptionHandler({TransientDataAccessException.class, CannotGetJdbcConnectionException.class})
-    ResponseEntity<ProblemDetail> handleUnavailable(Exception error) {
+    ResponseEntity<ProblemDetail> handleUnavailable(Exception error, HttpServletRequest request) {
         log.warn("dependencia_no_disponible tipo={}", error.getClass().getSimpleName());
-        return paymentProblem(Kind.SERVICIO_NO_DISPONIBLE, null);
+        return paymentProblem(Kind.SERVICIO_NO_DISPONIBLE, null, request);
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ProblemDetail> handleRequest(Exception error) {
+    ResponseEntity<ProblemDetail> handleRequest(Exception error, HttpServletRequest request) {
         if (error instanceof ErrorResponse webError && webError.getStatusCode().is4xxClientError()) {
             if (webError.getStatusCode().value() == 404) {
-                return paymentProblem(Kind.RECURSO_NO_ENCONTRADO, null);
+                return paymentProblem(Kind.RECURSO_NO_ENCONTRADO, null, request);
             }
             return problem(webError.getStatusCode(), Kind.SOLICITUD_INVALIDA, "Solicitud inválida",
-                    "Revise el formato y el método de la solicitud.", webError.getHeaders());
+                    "Revise el formato y el método de la solicitud.", webError.getHeaders(), request);
         }
         if (error instanceof HttpMessageNotReadableException || error instanceof MethodArgumentTypeMismatchException) {
-            return paymentProblem(Kind.SOLICITUD_INVALIDA, null);
+            return paymentProblem(Kind.SOLICITUD_INVALIDA, null, request);
         }
         log.error("error_interno tipo={}", error.getClass().getSimpleName());
-        return paymentProblem(Kind.ERROR_INTERNO, null);
+        return paymentProblem(Kind.ERROR_INTERNO, null, request);
     }
 
-    private ResponseEntity<ProblemDetail> paymentProblem(Kind kind, Integer retryAfter) {
+    private ResponseEntity<ProblemDetail> paymentProblem(Kind kind, Integer retryAfter, HttpServletRequest request) {
         var definition = switch (kind) {
             case SOLICITUD_INVALIDA -> new Definition(HttpStatus.BAD_REQUEST,
                     "Solicitud inválida", "Revise el formato de la solicitud.");
@@ -76,7 +77,7 @@ public class GlobalExceptionHandler {
                     "Servicio temporalmente no disponible",
                     "Verifique el estado y, si repite el registro, conserve la clave de idempotencia.");
             case ERROR_INTERNO -> new Definition(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Error interno", "Consulte con soporte e indique el identificador de correlación.");
+                    "Error interno", "Consulte con soporte e indique el valor de X-Bank-Trace-Id.");
         };
         var headers = new HttpHeaders();
         if (retryAfter != null) {
@@ -85,17 +86,17 @@ public class GlobalExceptionHandler {
         if (definition.status() == HttpStatus.UNAUTHORIZED) {
             headers.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         }
-        return problem(definition.status(), kind, definition.title(), definition.detail(), headers);
+        return problem(definition.status(), kind, definition.title(), definition.detail(), headers, request);
     }
 
     private ResponseEntity<ProblemDetail> problem(HttpStatusCode status, Kind kind, String title, String detail,
-                                                  HttpHeaders headers) {
+                                                  HttpHeaders headers, HttpServletRequest request) {
         var body = ProblemDetail.forStatusAndDetail(status, detail);
         String slug = kind.name().toLowerCase(Locale.ROOT).replace('_', '-');
         body.setType(URI.create("https://api.banco.example/problems/" + slug));
         body.setTitle(title);
         body.setProperty("code", kind.name());
-        body.setProperty("correlationId", MDC.get("correlationId"));
+        body.setProperty("correlationId", request.getAttribute(CorrelationFilter.RESPONSE_CORRELATION_ATTRIBUTE));
         return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
     }
 

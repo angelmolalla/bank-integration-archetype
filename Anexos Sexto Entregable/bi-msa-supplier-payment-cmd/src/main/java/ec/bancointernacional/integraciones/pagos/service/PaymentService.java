@@ -7,7 +7,7 @@ import ec.bancointernacional.integraciones.pagos.service.AccessService.Actor;
 import java.util.UUID;
 
 public interface PaymentService {
-    Registration create(Actor actor, String key, Instruction order, String correlationId);
+    Registration create(Actor actor, String key, Instruction order, String bankTraceId);
     Payment read(Actor actor, UUID id);
     Payment approve(Actor actor, UUID id);
     Payment forInvestigation(UUID id);

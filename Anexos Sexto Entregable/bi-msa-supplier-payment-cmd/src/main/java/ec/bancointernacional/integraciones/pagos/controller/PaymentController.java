@@ -3,6 +3,7 @@ package ec.bancointernacional.integraciones.pagos.controller;
 import static ec.bancointernacional.integraciones.pagos.service.AccessService.Role.ERP;
 import static ec.bancointernacional.integraciones.pagos.service.AccessService.Role.READ;
 
+import ec.bancointernacional.integraciones.pagos.config.BankTraceId;
 import ec.bancointernacional.integraciones.pagos.config.CorrelationFilter;
 import ec.bancointernacional.integraciones.pagos.dto.CreatePaymentRequest;
 import ec.bancointernacional.integraciones.pagos.dto.PaymentStatusResponse;
@@ -36,9 +37,9 @@ public class PaymentController {
             @RequestHeader("Idempotency-Key") @Pattern(regexp = "^[A-Za-z0-9._:-]{1,128}$") String key,
             @RequestHeader(name = CorrelationFilter.HEADER, required = false)
             @Pattern(regexp = "^[A-Za-z0-9._-]{1,128}$") String requestCorrelation,
-            @RequestAttribute("correlationId") String correlationId,
+            @RequestAttribute(BankTraceId.ATTRIBUTE) String bankTraceId,
             @Valid @RequestBody CreatePaymentRequest request) {
-        var registration = service.create(access.actor(token, ERP), key, request.toInstruction(), correlationId);
+        var registration = service.create(access.actor(token, ERP), key, request.toInstruction(), bankTraceId);
         var payment = registration.payment();
         var status = registration.created() ? HttpStatus.ACCEPTED : HttpStatus.OK;
         return ResponseEntity.status(status).location(URI.create("/v1/payments/" + payment.id()))

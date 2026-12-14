@@ -2,6 +2,7 @@ package ec.bancointernacional.integraciones.pagos.service.impl;
 
 import static ec.bancointernacional.integraciones.pagos.domain.Payment.State.*;
 
+import ec.bancointernacional.integraciones.pagos.config.BankTraceId;
 import ec.bancointernacional.integraciones.pagos.dao.PaymentDao;
 import ec.bancointernacional.integraciones.pagos.service.AccessService;
 import ec.bancointernacional.integraciones.pagos.domain.CoreWindow;
@@ -53,7 +54,8 @@ public class PaymentExecution {
     }
 
     private void dispatch(Payment payment) {
-        try (var ignored = MDC.putCloseable("correlationId", payment.correlationId())) {
+        String traceId = BankTraceId.forPayment(payment.storedTraceId(), payment.id());
+        try (var ignored = MDC.putCloseable(BankTraceId.MDC_KEY, traceId)) {
             Instant now = clock.instant();
             if (!window.isOpen(now)) {
                 store.waitForWindow(payment.id(), payment.state(), now, window.nextOpening(now));

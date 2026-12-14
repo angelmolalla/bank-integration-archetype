@@ -1,14 +1,20 @@
 package ec.bancointernacional.integraciones.pagos;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:payment_ok;DB_CLOSE_DELAY=-1",
@@ -105,6 +111,59 @@ class SupplierPaymentsTest extends PaymentHttpTest {
         assertThat(unauthorized.statusCode()).isEqualTo(401);
         assertThat(body(unauthorized).path("code").asString()).isEqualTo("TOKEN_INVALIDO");
         assertThat(unauthorized.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void keepsTheExternalCorrelationInHttpAndUsesOnlyBankTraceForLogsAndStorage(CapturedOutput output)
+            throws Exception {
+        String external = "sensible-ficticio-0000000000";
+        var created = send("/v1/payments", "demo-erp", "correlacion-privada", external, order(180101));
+        assertThat(created.statusCode()).isEqualTo(202);
+        String id = paymentId(created);
+        assertThat(created.headers().firstValue("X-Correlation-Id")).contains(external);
+        String trace = created.headers().firstValue("X-Bank-Trace-Id").orElseThrow();
+        assertThat(trace).matches("bi:[0-9a-f-]{36}");
+        assertThat(jdbc.queryForObject("SELECT correlation_id FROM supplier_payment WHERE payment_id = ?",
+                String.class, UUID.fromString(id))).isEqualTo(trace);
+
+        awaitStatus(id, "EJECUTADO");
+        await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
+            var lines = output.getAll().lines().toList();
+            assertThat(lines).anySatisfy(line -> assertThat(line)
+                    .contains("bankTraceId=" + trace, "orden_registrada paymentId=" + id));
+            assertThat(lines).anySatisfy(line -> assertThat(line)
+                    .contains("bankTraceId=" + trace, "resultado_core paymentId=" + id));
+        });
+
+        var conflict = send("/v1/payments", "demo-erp", "correlacion-privada", external, order(180102));
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(conflict.headers().firstValue("X-Correlation-Id")).contains(external);
+        assertThat(conflict.headers().firstValue("X-Bank-Trace-Id")).hasValueSatisfying(
+                supportTrace -> assertThat(supportTrace).isNotEqualTo(trace).startsWith("bi:"));
+        assertThat(body(conflict).path("correlationId").asString()).isEqualTo(external);
+        assertThat(output.getAll()).doesNotContain(external);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void doesNotLogAnExternalCorrelationPersistedByThePreviousVersion(CapturedOutput output) throws Exception {
+        var created = post("correlacion-historica", order(1_275_002));
+        assertThat(created.statusCode()).isEqualTo(202);
+        assertThat(body(created).path("status").asString()).isEqualTo("PENDIENTE_FIRMA");
+        String id = paymentId(created);
+        String oldCorrelation = "correlacion-historica-ficticia-0000000000";
+        assertThat(jdbc.update("UPDATE supplier_payment SET correlation_id = ? WHERE payment_id = ?",
+                oldCorrelation, UUID.fromString(id))).isEqualTo(1);
+
+        var approved = send("/demo/payments/" + id + "/approval", "demo-aprobador", null, null, "{}");
+        assertThat(approved.statusCode()).isEqualTo(200);
+        awaitStatus(id, "EJECUTADO");
+        await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(output.getAll().lines().toList())
+                .anySatisfy(line -> assertThat(line)
+                        .contains("bankTraceId=bi:" + id, "resultado_core paymentId=" + id)));
+        assertThat(output.getAll()).doesNotContain(oldCorrelation);
+        assertThat(debitCount(1_275_002)).isEqualTo(1);
     }
 
     @Test

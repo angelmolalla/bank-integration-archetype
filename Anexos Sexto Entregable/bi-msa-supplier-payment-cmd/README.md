@@ -39,8 +39,8 @@ $env:PAYMENTS_CORE_TIMEOUT = '8s'
 | `PAYMENTS_DB_URL` | H2 en `data/BI_SUPPLIER_PAYMENT_CMD_DB` | URL JDBC. Cada ambiente Kubernetes configura su instancia de SQL Server. |
 | `PAYMENTS_DB_USER` y `PAYMENTS_DB_PASSWORD` | `sa` y contraseña vacía en H2 local | Credenciales de la base. Kubernetes las obtiene del Secret `payments-db`. |
 | `PAYMENTS_DB_INIT_MODE` | `always` | Inicializa H2 con el esquema local. En Kubernetes se usa `never` y el esquema se aplica por separado. |
-| `PAYMENTS_CORE_TIMEOUT` | `8s` | Tiempo máximo de espera de `WS_Transferencia`. |
-| `PAYMENTS_SIMULATOR_MODE` | `OK` | Resultado del simulador. También acepta `TIMEOUT_AFTER_DEBIT` y `ERROR_99`. |
+| `PAYMENTS_CORE_TIMEOUT` | `8s` | Tiempo máximo para recibir la respuesta completa de `WS_Transferencia`, incluido el cuerpo. |
+| `PAYMENTS_SIMULATOR_MODE` | `OK` | Modo del simulador. También acepta `TIMEOUT_AFTER_DEBIT`, `TIMEOUT_DURING_BODY` y `ERROR_99`. |
 | `PAYMENTS_WINDOW_MODE` | `LIVE` | Aplica el horario real del caso. Para pruebas, usa `OPEN` o `CLOSED`. |
 | `PAYMENTS_DEFER_ENABLED` | `false` | Permite guardar pagos aprobados durante el cierre para enviarlos al reabrir. |
 | `PAYMENTS_WORKER_DELAY_MS` | `500` | Intervalo entre ciclos del trabajador de pagos, en milisegundos. |
@@ -118,6 +118,8 @@ Detén la aplicación con `Ctrl+C` y arráncala con el modo de timeout. El valor
 2. Consulta el pago. Después del timeout pasa a `EN_VERIFICACION`. Repite el POST con esa misma clave y el mismo cuerpo. Debe devolver el mismo ID y mantener el estado.
 3. Revisa la prueba automatizada `PaymentTimeoutTest`. Comprueba que el simulador registró **un solo débito**, incluso después del reintento, y que el mismo pago pasa a `EJECUTADO` cuando Operaciones aporta el comprobante verificado.
 
+Para probar una respuesta que se detiene a medias, arranca con `--payments.simulator.mode=TIMEOUT_DURING_BODY` y repite los pasos con una clave nueva. El simulador registra el débito y empieza a responder. Al vencer el plazo para leer el cuerpo, la API deja el pago en `EN_VERIFICACION`. Repetir el POST devuelve el mismo `paymentId` y el Core conserva un solo débito. Este caso está cubierto en `PaymentBodyTimeoutTest`.
+
 Para mostrar la investigación en la demo, `GET /demo/core/debits?account=cta_demo_01&date=AAAA-MM-DD` lista los comprobantes ficticios de la cuenta y fecha del Banco. Con `Authorization: Bearer demo-operador`, envía a `POST /demo/payments/{paymentId}/resolution` el JSON `{"outcome":"EJECUTADO","receipt":"<UUID del comprobante verificado>","evidenceId":"CASO-DEMO-01"}`. Usa el comprobante de ese débito. Si hay varios candidatos, el operador debe confirmar cuál corresponde al pago. La coincidencia por cuenta, monto y fecha por sí sola es insuficiente en el Core real. El modo `ERROR_99` también mantiene el pago en `EN_VERIFICACION`.
 
 ### Firmas y ventana del Core
@@ -140,11 +142,13 @@ Para mostrar la investigación en la demo, `GET /demo/core/debits?account=cta_de
 
 La API reúne en un ejecutable las funciones de `bi-msa-supplier-payment-cmd`, `bi-msa-supplier-payment-query` y `bi-msa-supplier-payment-orchestrator`. `WsTransferenciaAdapter` cumple el papel de `bi-msa-payment-resilience`. En local, consulta y escritura comparten H2. Los manifiestos preparan la conexión con SQL Server. Los tokens de demo y las rutas `/demo` usan datos ficticios en local, dev y test.
 
-La clave es única por aliado y empresa. Antes de llamar al Core, la aplicación guarda la reserva del intento. Si la aplicación cae antes de conocer el resultado, una reserva vencida pasa a `EN_VERIFICACION`. Una orden incierta se resuelve con evidencia, sin reenviarla al Core. El simulador guarda cada débito sin recibir `paymentId`, la clave de idempotencia ni la referencia del ERP. Los registros de la aplicación incluyen estado, `paymentId` y correlación. Usa identificadores de correlación opacos y evita poner datos personales en ellos.
+La clave es única por aliado y empresa. Antes de llamar al Core, la aplicación guarda la reserva del intento. Si la aplicación cae antes de conocer el resultado, una reserva vencida pasa a `EN_VERIFICACION`. Una orden incierta se resuelve con evidencia, sin reenviarla al Core. El simulador guarda cada débito sin recibir `paymentId`, la clave de idempotencia ni la referencia del ERP.
 
 ## Errores de la API
 
-`GlobalExceptionHandler` usa `ProblemDetail` de Spring para responder con `application/problem+json`. El cuerpo incluye `type`, `title`, `status`, `detail`, `code` y `correlationId`. La respuesta también devuelve `X-Correlation-Id`.
+`GlobalExceptionHandler` usa `ProblemDetail` de Spring para responder con `application/problem+json`. El cuerpo incluye `type`, `title`, `status`, `detail`, `code` y `correlationId`. Este último coincide con `X-Correlation-Id` en la respuesta.
+
+Para investigar un pago con soporte, indica su `paymentId` y el `X-Bank-Trace-Id` que devolvió el POST. El Banco genera esa traza y la usa en los registros de la solicitud y del procesamiento. El valor de correlación que envía el ERP se usa en la respuesta HTTP. Si se despacha un pago registrado con una versión anterior, los registros usan su `paymentId` para la trazabilidad.
 
 | HTTP | Cuándo aplica |
 | --- | --- |
@@ -168,7 +172,7 @@ El límite de tráfico y su respuesta `429` corresponden al API Manager del C4.
 
 El comando ejecuta las pruebas y exige al menos **80 % de cobertura de líneas** del código de aplicación con JaCoCo. Si baja del mínimo, `check` falla. Consulta el [reporte HTML](build/reports/jacoco/test/html/index.html) y el [reporte XML](build/reports/jacoco/test/jacocoTestReport.xml) después de ejecutar Gradle.
 
-La última verificación ejecutó **13 pruebas** y alcanzó **86,21 % de cobertura de líneas**. Incluye el pago confirmado, el timeout con un solo débito, los reintentos concurrentes, el cierre nocturno, los errores HTTP y la carga del contrato original en Swagger.
+La última verificación ejecutó **16 pruebas** y alcanzó **86,67 % de cobertura de líneas**. Incluye el pago confirmado, los timeouts antes de recibir la respuesta y durante su lectura, la protección de la correlación en los registros, los reintentos concurrentes, el cierre nocturno, los errores HTTP y la carga del contrato original en Swagger.
 
 ## Kubernetes
 

@@ -83,14 +83,23 @@ public class WsTransferenciaSimulator {
             } catch (RuntimeException invalidOrUnavailable) {
                 result = Map.of("codigo", "99");
             }
-            if (mode == Mode.TIMEOUT_AFTER_DEBIT && "00".equals(result.get("codigo"))) {
+            boolean debitCommitted = "00".equals(result.get("codigo"));
+            if (mode == Mode.TIMEOUT_AFTER_DEBIT && debitCommitted) {
                 // El INSERT anterior ya está confirmado cuando el adaptador deja de esperar.
                 Thread.sleep(timeout.plusSeconds(1));
             }
             byte[] body = SoapEnvelope.write("WS_TransferenciaResponse", result).getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "text/xml; charset=UTF-8");
             exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
+            var response = exchange.getResponseBody();
+            if (mode == Mode.TIMEOUT_DURING_BODY && debitCommitted) {
+                response.write(body, 0, 1);
+                response.flush();
+                Thread.sleep(timeout.plusSeconds(1));
+                response.write(body, 1, body.length - 1);
+            } else {
+                response.write(body);
+            }
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         } catch (IOException connectionClosed) {
@@ -134,5 +143,5 @@ public class WsTransferenciaSimulator {
     }
 
     public record DebitEvidence(UUID receipt, Instant bookedAt) {}
-    public enum Mode { OK, TIMEOUT_AFTER_DEBIT, ERROR_99 }
+    public enum Mode { OK, TIMEOUT_AFTER_DEBIT, TIMEOUT_DURING_BODY, ERROR_99 }
 }

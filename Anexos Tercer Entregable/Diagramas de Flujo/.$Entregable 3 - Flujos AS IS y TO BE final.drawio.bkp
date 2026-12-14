@@ -1,4 +1,4 @@
-<mxfile host="Electron" compressed="false" modified="2026-12-13T06:45:13.325Z" agent="5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/20.8.16 Chrome/106.0.5249.199 Electron/21.4.0 Safari/537.36" etag="zleRTBnBo7uaoBuFBzhs" version="20.8.16" type="device" pages="2">
+<mxfile host="Electron" compressed="false" modified="2026-12-14T05:04:31.974Z" agent="5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/20.8.16 Chrome/106.0.5249.199 Electron/21.4.0 Safari/537.36" etag="bjArXk2DmRXcIDQX4iUV" version="20.8.16" type="device" pages="2">
   <diagram id="as-is" name="AS IS">
     <mxGraphModel dx="1036" dy="606" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1540" pageHeight="1180" background="#FFFFFF" math="0" shadow="0">
       <root>
@@ -301,7 +301,7 @@
         <mxCell id="t2-erp" value="" style="swimlane;startSize=148;horizontal=0;rounded=0;collapsible=0;fillColor=#EBF3FF;swimlaneFillColor=#FFFFFF;strokeColor=#CCDAE6;connectable=0;" parent="1" vertex="1">
           <mxGeometry x="36.5" y="510" width="1476" height="88" as="geometry" />
         </mxCell>
-        <mxCell id="t2-erp-label" value="&lt;b&gt;ERPContaNube&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="t2-erp" vertex="1">
+        <mxCell id="t2-erp-label" value="&lt;b&gt;ERP ContaNube&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="t2-erp" vertex="1">
           <mxGeometry x="8" width="132" height="88" as="geometry" />
         </mxCell>
         <mxCell id="query" value="&lt;b&gt;Consulta cuentas&lt;/b&gt;&lt;br&gt;&lt;div&gt;&lt;span style=&quot;font-size: 12px; background-color: initial;&quot;&gt;Envía la cuenta y el período de movimientos.&lt;/span&gt;&lt;br&gt;&lt;/div&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EBF3FF;strokeColor=#537EB0;strokeWidth=1.4;fontColor=#182E43;fontFamily=Arial;fontSize=14;align=center;verticalAlign=middle;spacing=6;" parent="t2-erp" vertex="1">
@@ -372,7 +372,7 @@
         <mxCell id="t3-client" value="" style="swimlane;startSize=148;horizontal=0;rounded=0;collapsible=0;fillColor=#FFF5E5;swimlaneFillColor=#FFFFFF;strokeColor=#CCDAE6;connectable=0;" parent="1" vertex="1">
           <mxGeometry x="41.5" y="1003" width="1476" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="t3-client-label" value="&lt;b&gt;AprobarPyme&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="t3-client" vertex="1">
+        <mxCell id="t3-client-label" value="&lt;b&gt;Aprobador Pyme&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="t3-client" vertex="1">
           <mxGeometry x="8" width="132" height="90" as="geometry" />
         </mxCell>
         <mxCell id="sign" value="&lt;b&gt;Completa la aprobación del Pago&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px&quot;&gt;Más de USD 10.000 se requiere un aprobador distinto&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF5E5;strokeColor=#BB7729;strokeWidth=1.4;fontColor=#182E43;fontFamily=Arial;fontSize=14;align=center;verticalAlign=middle;spacing=6;" parent="t3-client" vertex="1">
@@ -538,7 +538,7 @@
         <mxCell id="ne6lc9OiQqJ3g47tj-jc-76" value="" style="swimlane;startSize=148;horizontal=0;rounded=0;collapsible=0;fillColor=#FFF5E5;swimlaneFillColor=#FFFFFF;strokeColor=#CCDAE6;connectable=0;" parent="1" vertex="1">
           <mxGeometry x="41" y="913" width="1476" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="ne6lc9OiQqJ3g47tj-jc-77" value="&lt;b&gt;ClientePyme&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="ne6lc9OiQqJ3g47tj-jc-76" vertex="1">
+        <mxCell id="ne6lc9OiQqJ3g47tj-jc-77" value="&lt;b&gt;Cliente Pyme&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="ne6lc9OiQqJ3g47tj-jc-76" vertex="1">
           <mxGeometry x="8" width="132" height="90" as="geometry" />
         </mxCell>
         <mxCell id="ne6lc9OiQqJ3g47tj-jc-79" value="&lt;b&gt;Inciar el pago&lt;br&gt;&lt;/b&gt;Creador del pago&lt;b&gt;&lt;br&gt;&lt;/b&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF5E5;strokeColor=#BB7729;strokeWidth=1.4;fontColor=#182E43;fontFamily=Arial;fontSize=14;align=center;verticalAlign=middle;spacing=6;" parent="ne6lc9OiQqJ3g47tj-jc-76" vertex="1">
@@ -547,7 +547,7 @@
         <mxCell id="t3-erp" value="" style="swimlane;startSize=148;horizontal=0;rounded=0;collapsible=0;fillColor=#EBF3FF;swimlaneFillColor=#FFFFFF;strokeColor=#CCDAE6;connectable=0;" parent="1" vertex="1">
           <mxGeometry x="42" y="1093" width="1476" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="t3-erp-label" value="&lt;b&gt;ContaNube&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="t3-erp" vertex="1">
+        <mxCell id="t3-erp-label" value="&lt;b&gt;ERP ContaNube&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="t3-erp" vertex="1">
           <mxGeometry x="8" width="132" height="90" as="geometry" />
         </mxCell>
         <mxCell id="intent" value="&lt;b&gt;Realiza el pago a los proveedores&amp;nbsp;&lt;br&gt;&lt;/b&gt;&lt;span style=&quot;font-size:12px&quot;&gt;Se crear el pago&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EBF3FF;strokeColor=#537EB0;strokeWidth=1.4;fontColor=#182E43;fontFamily=Arial;fontSize=14;align=center;verticalAlign=middle;spacing=6;" parent="t3-erp" vertex="1">
@@ -589,7 +589,7 @@
         <mxCell id="ne6lc9OiQqJ3g47tj-jc-97" value="" style="swimlane;startSize=148;horizontal=0;rounded=0;collapsible=0;fillColor=#FFF5E5;swimlaneFillColor=#FFFFFF;strokeColor=#CCDAE6;connectable=0;" parent="1" vertex="1">
           <mxGeometry x="42" y="1972" width="1480" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="ne6lc9OiQqJ3g47tj-jc-98" value="&lt;b&gt;ClientePyme&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="ne6lc9OiQqJ3g47tj-jc-97" vertex="1">
+        <mxCell id="ne6lc9OiQqJ3g47tj-jc-98" value="&lt;b&gt;Cliente Pyme&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;spacing=4;fontFamily=Arial;fontSize=14;fontColor=#182E43;connectable=0;" parent="ne6lc9OiQqJ3g47tj-jc-97" vertex="1">
           <mxGeometry x="8" width="132" height="90" as="geometry" />
         </mxCell>
         <mxCell id="ne6lc9OiQqJ3g47tj-jc-100" value="&lt;b&gt;Recibe la notificación&lt;br&gt;&lt;/b&gt;Recibe la notificación de la acreditación&lt;b&gt;&lt;br&gt;&lt;/b&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF5E5;strokeColor=#BB7729;strokeWidth=1.4;fontColor=#182E43;fontFamily=Arial;fontSize=14;align=center;verticalAlign=middle;spacing=6;" parent="ne6lc9OiQqJ3g47tj-jc-97" vertex="1">
